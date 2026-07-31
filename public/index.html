@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>番茄鐘</title>
+<style>
+  :root {
+    --work-color: #e64c3c;
+    --short-color: #27ae60;
+    --long-color: #2980b9;
+    --bg: #1e1e2e;
+    --card: #2a2a3d;
+    --text: #f0f0f5;
+    --muted: #9a9ab0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: -apple-system, "Helvetica Neue", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    transition: background 0.4s ease;
+  }
+  body.mode-work { background: #2a1414; }
+  body.mode-short { background: #12261a; }
+  body.mode-long { background: #10202b; }
+
+  .card {
+    background: var(--card);
+    border-radius: 24px;
+    padding: 40px;
+    width: 360px;
+    max-width: 90vw;
+    text-align: center;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+    position: relative;
+  }
+
+  .lang-switch {
+    position: absolute;
+    top: 16px;
+    right: 20px;
+    font-size: 12px;
+  }
+  .lang-switch a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .lang-switch a:hover { color: var(--text); }
+
+  h1 {
+    font-size: 20px;
+    letter-spacing: 2px;
+    margin: 0 0 20px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  .modes {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 30px;
+  }
+  .modes button {
+    flex: 1;
+    padding: 10px 8px;
+    border: none;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.08);
+    color: var(--muted);
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .modes button.active {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .timer {
+    font-size: 72px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    margin: 10px 0 6px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .session-label {
+    color: var(--muted);
+    font-size: 14px;
+    margin-bottom: 30px;
+  }
+
+  .controls {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    margin-bottom: 24px;
+  }
+  .controls button {
+    padding: 14px 28px;
+    border: none;
+    border-radius: 14px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.1s, opacity 0.2s;
+  }
+  .controls button:active { transform: scale(0.96); }
+
+  #startPause {
+    background: var(--accent);
+    color: #fff;
+    min-width: 120px;
+  }
+  #reset {
+    background: rgba(255,255,255,0.1);
+    color: var(--text);
+  }
+
+  .pomodoro-count {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+    align-items: center;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.15);
+  }
+  .dot.filled { background: var(--work-color); }
+</style>
+</head>
+<body class="mode-work">
+  <div class="card">
+    <div class="lang-switch"><a href="en.html">EN</a></div>
+    <h1>🍅 番茄鐘</h1>
+
+    <div class="modes">
+      <button id="modeWork" class="active" data-mode="work">專注 25</button>
+      <button id="modeShort" data-mode="short">短休息 5</button>
+      <button id="modeLong" data-mode="long">長休息 15</button>
+    </div>
+
+    <div class="timer" id="timerDisplay">25:00</div>
+    <div class="session-label" id="sessionLabel">準備開始專注</div>
+
+    <div class="controls">
+      <button id="startPause">開始</button>
+      <button id="reset">重置</button>
+    </div>
+
+    <div class="pomodoro-count" id="pomodoroCount"></div>
+  </div>
+
+<audio id="alarmSound" preload="auto">
+  <source src="data:audio/wav;base64,UklGRl9vT19XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=" type="audio/wav">
+</audio>
+
+<script>
+  const DURATIONS = {
+    work: 25 * 60,
+    short: 5 * 60,
+    long: 15 * 60
+  };
+  const LABELS = {
+    work: '準備開始專注',
+    short: '休息一下吧',
+    long: '好好放鬆一下'
+  };
+  const COLORS = { work: '--work-color', short: '--short-color', long: '--long-color' };
+
+  let currentMode = 'work';
+  let secondsLeft = DURATIONS.work;
+  let timerInterval = null;
+  let isRunning = false;
+  let completedPomodoros = 0;
+
+  const timerDisplay = document.getElementById('timerDisplay');
+  const sessionLabel = document.getElementById('sessionLabel');
+  const startPauseBtn = document.getElementById('startPause');
+  const resetBtn = document.getElementById('reset');
+  const pomodoroCount = document.getElementById('pomodoroCount');
+  const modeButtons = {
+    work: document.getElementById('modeWork'),
+    short: document.getElementById('modeShort'),
+    long: document.getElementById('modeLong')
+  };
+
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60).toString().padStart(2, '0');
+    const s = (sec % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  function updateDisplay() {
+    timerDisplay.textContent = formatTime(secondsLeft);
+    document.title = `${formatTime(secondsLeft)} - 番茄鐘`;
+  }
+
+  function setMode(mode, resetTime = true) {
+    currentMode = mode;
+    if (resetTime) secondsLeft = DURATIONS[mode];
+    sessionLabel.textContent = LABELS[mode];
+    document.body.className = `mode-${mode}`;
+    document.documentElement.style.setProperty('--accent', getComputedStyle(document.documentElement).getPropertyValue(COLORS[mode]));
+
+    Object.entries(modeButtons).forEach(([key, btn]) => {
+      btn.classList.toggle('active', key === mode);
+    });
+    updateDisplay();
+  }
+
+  function renderPomodoroDots() {
+    pomodoroCount.innerHTML = '';
+    const totalDots = Math.max(4, (completedPomodoros % 4) || 4);
+    for (let i = 0; i < 4; i++) {
+      const dot = document.createElement('div');
+      dot.className = 'dot' + (i < (completedPomodoros % 4 === 0 && completedPomodoros > 0 ? 4 : completedPomodoros % 4) ? ' filled' : '');
+      pomodoroCount.appendChild(dot);
+    }
+    const label = document.createElement('span');
+    label.style.marginLeft = '8px';
+    label.textContent = `已完成 ${completedPomodoros} 個番茄鐘`;
+    pomodoroCount.appendChild(label);
+  }
+
+  function playAlarm() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const now = ctx.currentTime;
+      for (let i = 0; i < 3; i++) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, now + i * 0.5);
+        gain.gain.exponentialRampToValueAtTime(0.3, now + i * 0.5 + 0.05);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.5 + 0.4);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.5);
+        osc.stop(now + i * 0.5 + 0.5);
+      }
+    } catch (e) { /* audio not available */ }
+  }
+
+  function tick() {
+    if (secondsLeft <= 0) {
+      clearInterval(timerInterval);
+      isRunning = false;
+      startPauseBtn.textContent = '開始';
+      playAlarm();
+
+      if (currentMode === 'work') {
+        completedPomodoros++;
+        renderPomodoroDots();
+        const nextMode = completedPomodoros % 4 === 0 ? 'long' : 'short';
+        setMode(nextMode);
+      } else {
+        setMode('work');
+      }
+      return;
+    }
+    secondsLeft--;
+    updateDisplay();
+  }
+
+  startPauseBtn.addEventListener('click', () => {
+    if (isRunning) {
+      clearInterval(timerInterval);
+      isRunning = false;
+      startPauseBtn.textContent = '開始';
+    } else {
+      isRunning = true;
+      startPauseBtn.textContent = '暫停';
+      timerInterval = setInterval(tick, 1000);
+    }
+  });
+
+  resetBtn.addEventListener('click', () => {
+    clearInterval(timerInterval);
+    isRunning = false;
+    startPauseBtn.textContent = '開始';
+    setMode(currentMode);
+  });
+
+  Object.keys(modeButtons).forEach(mode => {
+    modeButtons[mode].addEventListener('click', () => {
+      clearInterval(timerInterval);
+      isRunning = false;
+      startPauseBtn.textContent = '開始';
+      setMode(mode);
+    });
+  });
+
+  setMode('work');
+  renderPomodoroDots();
+</script>
+</body>
+</html>
